@@ -145,8 +145,8 @@ document.addEventListener('DOMContentLoaded', () => {
     return true;
   }
 
-  // --- 3. CONSULTATION FORM SUBMISSION (Make.com Webhook for Forminator 448) ---
-  const MAKE_WEBHOOK_URL = 'https://hook.us1.make.com/gvci47v65434cdiq95mwojld43bdyj3j';
+  // --- 3. CONSULTATION FORM SUBMISSION (Server-Side Turnstile Proxy -> Make.com) ---
+  const MAKE_WEBHOOK_URL = '/api/submit?type=lead';
   const form = document.getElementById('consultation-form');
   if (form) {
     form.addEventListener('submit', async (e) => {
@@ -264,8 +264,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // --- 3B. CONTACT PAGE FORM SUBMISSION (Make.com Webhook for Forminator 199) ---
-  const CONTACT_WEBHOOK_URL = 'https://hook.us1.make.com/2ga7nrli6oi1x3en8n2vbidjdr31qvex';
+  // --- 3B. CONTACT PAGE FORM SUBMISSION (Server-Side Turnstile Proxy -> Make.com) ---
+  const CONTACT_WEBHOOK_URL = '/api/submit?type=contact';
   const contactPageForm = document.getElementById('contact-page-form');
   if (contactPageForm) {
     contactPageForm.addEventListener('submit', async (e) => {
