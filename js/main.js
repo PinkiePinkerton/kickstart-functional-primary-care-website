@@ -233,6 +233,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Fire analytics/conversion events if present
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push({ event: 'appt_form_submitted' });
         if (typeof window.gtag === 'function') {
           window.gtag('event', 'generate_lead', {
             event_category: 'New Patient Intake Modal',
@@ -341,6 +343,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Fire analytics events
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push({ event: 'appt_form_submitted' });
         if (typeof window.gtag === 'function') {
           window.gtag('event', 'generate_lead', {
             event_category: 'Contact Page Inquiry',
