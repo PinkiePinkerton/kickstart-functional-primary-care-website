@@ -219,6 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
         formData.append('topic', healthFocus);
         formData.append('primary_health_focus', healthFocus);
         formData.append('details', details);
+        formData.append('health_details', details);
         formData.append('insurance_provider', insuranceProvider);
         formData.append('sms_consent', smsConsent);
         formData.append('marketing_consent', marketingConsent);
@@ -330,6 +331,7 @@ document.addEventListener('DOMContentLoaded', () => {
         formData.append('phone', phone);
         formData.append('topic', topic);
         formData.append('details', details);
+        formData.append('health_details', details);
         formData.append('sms_consent', smsConsent);
         formData.append('marketing_consent', marketingConsent);
 
