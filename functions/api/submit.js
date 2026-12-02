@@ -2,8 +2,77 @@
  * Cloudflare Pages Function: /api/submit
  * Server-side proxy for KickStart Functional Primary Care forms.
  * Keeps Make.com webhook URLs hidden from scrapers, enforces Turnstile + field validation,
+ * runs Gemini AI B2B spam classification with 7-day KV quarantine + 1-click approval,
  * and forwards valid multipart/form-data payloads (including insurance card files) to Make.
  */
+
+async function signId(id, secret) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await crypto.subtle.sign('HMAC', key, enc.encode(id));
+  return Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function classifyLead(firstName, lastName, email, details, apiKey) {
+  const cleanDetails = (details || '').trim();
+  if (!cleanDetails || !apiKey) {
+    return { verdict: 'REAL_LEAD', reason: 'No message details to flag' };
+  }
+
+  const prompt = [
+    'Classify this website functional primary care clinic inquiry as REAL_LEAD or SPAM.',
+    'SPAM = B2B sales pitch, business loans/MCA/funding/backing, partnerships or synergy,',
+    'AI voice receptionist or chatbot sales pitch, SEO/marketing/lead generation/medical billing/SaaS pitch,',
+    'or asking who the right person is to talk to about a business offer.',
+    'REAL_LEAD = patient or family member asking about functional medicine, primary care, hormones,',
+    'thyroid, diabetes, weight loss, fatigue, neuropathy, insurance, pricing, or booking an appointment.',
+    'When in doubt, ALWAYS output REAL_LEAD.',
+    'Reply ONLY with JSON: {"verdict": "REAL_LEAD" or "SPAM", "reason": "short 1-sentence reason"}.',
+    '',
+    `Name: ${firstName} ${lastName}`,
+    `Email: ${email}`,
+    `Message: ${cleanDetails}`
+  ].join('\n');
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+        })
+      }
+    );
+
+    if (!res.ok) {
+      return { verdict: 'REAL_LEAD', reason: 'Classifier API fallback' };
+    }
+
+    const data = await res.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(rawText);
+    if (parsed?.verdict === 'SPAM') {
+      return {
+        verdict: 'SPAM',
+        reason: parsed.reason || 'Flagged as B2B or sales pitch spam'
+      };
+    }
+    return { verdict: 'REAL_LEAD', reason: parsed?.reason || 'Patient inquiry' };
+  } catch {
+    return { verdict: 'REAL_LEAD', reason: 'Classifier fallback' };
+  }
+}
 
 export async function onRequestPost(context) {
   const { request, env } = context;
@@ -101,6 +170,43 @@ export async function onRequestPost(context) {
     formData.delete('cf-turnstile-response');
     formData.delete('clinic_ref_code');
     formData.delete('office_internal_code');
+
+    // 5. Gemini AI B2B Spam Classification & Quarantine
+    const details = (
+      formData.get('health_details') ||
+      formData.get('textarea-1') ||
+      formData.get('textarea_1') ||
+      ''
+    ).toString();
+    const classification = await classifyLead(firstName, lastName, email, details, env.GEMINI_API_KEY);
+
+    if (classification.verdict === 'SPAM' && env.QUARANTINE_LEADS && env.APPROVE_SECRET) {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const kvKey = `quarantine-${id}`;
+      const serializedFields = {};
+      for (const [k, v] of formData.entries()) {
+        if (typeof v === 'string') {
+          serializedFields[k] = v;
+        }
+      }
+
+      await env.QUARANTINE_LEADS.put(
+        kvKey,
+        JSON.stringify({ formType, fields: serializedFields }),
+        { expirationTtl: 604800 }
+      );
+
+      const sig = await signId(id, env.APPROVE_SECRET);
+      const approveUrl = `${url.origin}/api/approve-lead?id=${encodeURIComponent(id)}&sig=${encodeURIComponent(sig)}`;
+
+      formData.set('spam_status', 'SPAM');
+      formData.set('spam_reason', classification.reason);
+      formData.set('approve_url', approveUrl);
+    } else {
+      formData.set('spam_status', 'CLEAN');
+      formData.set('spam_reason', classification.reason);
+      formData.set('approve_url', '');
+    }
 
     const makeResponse = await fetch(targetWebhook, {
       method: 'POST',
